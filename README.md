@@ -30,6 +30,23 @@ docker compose up -d --build
 
 Then open http://127.0.0.1:8765 in your browser.
 
+## Deploy to Railway
+
+The repo has a `railway.json`, so Railway builds the Dockerfile and checks `/health` on each deploy.
+
+1. In Railway, click **New Project > Deploy from GitHub repo** and pick `iptv-checker`.
+2. Open the service, right-click it (or press Ctrl/Cmd+K) and choose **Attach volume**. Set the mount path to `/data`. This keeps your playlists and checks when the app redeploys.
+3. In **Variables**, add `ADMIN_PASSWORD` with a password of your choice (without it, anyone who finds the link can change your playlists), and `PORT` = `8765`.
+4. In **Settings > Networking**, click **Generate Domain** and enter port `8765`.
+5. Open `https://<your-domain>/`, log in with any user name and your password, and check the playlists.
+6. In VLC, open `https://<your-domain>/playlist.m3u`. This URL doesn't need the password.
+
+Things to know:
+
+- Railway charges for usage. Checking iptv-org's ~10,000 streams every 30 minutes and relaying streams with certificate problems use CPU and network. Raise `recheck_streams_minutes` in `config.json`, or set the certificate setting to **Remove them**, to keep it cheaper.
+- The checks run from Railway's servers, not your home. Streams that are blocked outside your country can look dead there, and some may work there but not at home.
+- Anyone with the playlist URL can watch through it and use the relay. Don't share the link.
+
 ## Use it in VLC
 
 In VLC, go to Media > Open Network Stream and enter `http://127.0.0.1:8765/playlist.m3u`.
@@ -82,7 +99,17 @@ The relay only contacts hosts of streams that were flagged with a certificate pr
 
 Restart the app after you edit `config.json`. Your data is stored in `data/iptv.db`; delete that file to start fresh.
 
-Environment variables: `PORT` (default 8765), `HOST` (default 127.0.0.1), `IPTV_CONFIG`, `IPTV_DATA`.
+Environment variables:
+
+| Variable | What it does |
+|---|---|
+| `PORT` | Port to listen on (default 8765). Railway sets it for you. |
+| `HOST` | Address to listen on. Default `127.0.0.1`, or `0.0.0.0` on Railway and in Docker. |
+| `IPTV_DATA` | Folder for the database (default `data/`, `/data` in Docker). On Railway the volume's mount path is used. |
+| `IPTV_DB` | Full path of the database file. Overrides `IPTV_DATA`. |
+| `IPTV_CONFIG` | Path of `config.json`. |
+| `ADMIN_PASSWORD` | If set, the web page and `/api` ask for this password. Playlist and relay URLs stay open so VLC can read them. |
+| `TRUST_PROXY` | Set to `1` behind your own HTTPS proxy so playlist links use `https`. On by default on Railway. |
 
 ## Other URLs
 
@@ -98,5 +125,5 @@ npm test
 
 ## Notes
 
-- The server only listens on 127.0.0.1, so other devices on your network can't reach it. To use it from another device, such as VLC on a TV, start it with `HOST=0.0.0.0`. Anyone on your network will then be able to change your playlist list.
+- When run on your computer, the server only listens on 127.0.0.1, so other devices on your network can't reach it. To use it from another device, such as VLC on a TV, start it with `HOST=0.0.0.0`. Anyone on your network will then be able to change your playlist list, unless you set `ADMIN_PASSWORD`.
 - iptv-org's full list has about 10,000 streams, so the first full check takes a few minutes. The playlist fills in as the checks finish.

@@ -1,4 +1,5 @@
 // Web server: the playlist URLs for VLC, the playlists web page, and the schedule.
+import { timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,17 +12,29 @@ import { CERT_MODES, Service } from './service.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = process.env.IPTV_CONFIG ?? path.join(ROOT, 'config.json');
-const DATA_DIR = process.env.IPTV_DATA ?? path.join(ROOT, 'data');
-const HOST = process.env.HOST ?? '127.0.0.1';
-const PORT = Number(process.env.PORT ?? 8765);
+const ON_RAILWAY = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID);
+// Where the SQLite file lives. On Railway, it goes on the attached volume wherever it's mounted.
+const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.IPTV_DATA || path.join(ROOT, 'data');
+const DB_PATH = process.env.IPTV_DB || path.join(DATA_DIR, 'iptv.db');
+// Hosting platforms need the app to listen on every interface; at home, stay on this computer only.
+const HOST = process.env.HOST || (ON_RAILWAY ? '0.0.0.0' : '127.0.0.1');
+const PORT = Number(process.env.PORT || 8765);
+// Password for the web page and /api. Playlists and the relay stay open so VLC can read them.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 const cfg = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
-mkdirSync(DATA_DIR, { recursive: true });
-const db = new DB(path.join(DATA_DIR, 'iptv.db'));
+mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const db = new DB(DB_PATH);
 
 // Playlists in config.json are added the first time they are seen.
 // After that, turn them on/off, add or remove them on the web page.
 for (const s of cfg.sources ?? []) db.addSource(s.name || s.url, s.url, s.enabled ?? true);
+
+function safeEqual(a, b) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 const stamp = () => new Date().toLocaleTimeString();
 const log = {
@@ -30,13 +43,28 @@ const log = {
   error: (m) => console.error(`[${stamp()}]`, m),
 };
 
-const app = Fastify();
+// Behind Railway's (or any) HTTPS proxy, trust X-Forwarded-Proto/Host so playlist links use https.
+const app = Fastify({ trustProxy: ON_RAILWAY || process.env.TRUST_PROXY === '1' });
 const service = new Service(db, cfg, log);
 const PAGE = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const M3U = 'audio/x-mpegurl; charset=utf-8';
 
+// ---------------- password (optional) ----------------
+const isAdminRoute = (url) => url === '/' || url.startsWith('/?') || url.startsWith('/api/');
+app.addHook('onRequest', (req, reply, done) => {
+  if (!ADMIN_PASSWORD || !isAdminRoute(req.url)) return done();
+  const [scheme, value] = (req.headers.authorization ?? '').split(' ');
+  const pass = scheme === 'Basic' && value
+    ? Buffer.from(value, 'base64').toString('utf8').split(':').slice(1).join(':') : '';
+  if (safeEqual(pass, ADMIN_PASSWORD)) return done();
+  reply.code(401).header('WWW-Authenticate', 'Basic realm="IPTV checker"').send('Password required');
+});
+
+// ---------------- health check (used by Railway) ----------------
+app.get('/health', () => ({ ok: true }));
+
 // ---------------- playlists for VLC ----------------
-const baseUrl = (req) => `${req.protocol}://${req.headers.host}`;
+const baseUrl = (req) => `${req.protocol}://${req.host}`;
 const sendM3u = (req, reply, category) =>
   reply.type(M3U).header('Cache-Control', 'no-store').send(service.buildM3u(category, baseUrl(req)));
 
@@ -110,8 +138,12 @@ function every(minutes, job) {
 }
 
 await app.listen({ host: HOST, port: PORT });
-log.info(`Open http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/ in your browser, `
-  + `and http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/playlist.m3u in VLC`);
+const shown = process.env.RAILWAY_PUBLIC_DOMAIN
+  ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+  : `http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`;
+log.info(`Database: ${DB_PATH}`);
+log.info(`Open ${shown}/ in your browser, and ${shown}/playlist.m3u in VLC`);
+if (ON_RAILWAY && !ADMIN_PASSWORD) log.warn('ADMIN_PASSWORD is not set: anyone with the link can change your playlists.');
 
 service.refreshSources();
 every(cfg.schedule.refresh_sources_minutes, () => service.refreshSources());

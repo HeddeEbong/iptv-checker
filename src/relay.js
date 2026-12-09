@@ -71,7 +71,7 @@ export function registerRelay(app, db, cfg) {
     const type = res.headers.get('content-type') ?? '';
     const finalUrl = res.url || target.href;
     const isHls = /mpegurl/i.test(type) || /\.m3u8?($|\?)/i.test(new URL(finalUrl).pathname);
-    const base = `${req.protocol}://${req.headers.host}`;
+    const base = `${req.protocol}://${req.host}`;
 
     if (isHls && res.ok) {
       learnHost(new URL(finalUrl).host.toLowerCase());

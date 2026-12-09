@@ -7,6 +7,6 @@ COPY src ./src
 COPY public ./public
 COPY config.json .
 ENV IPTV_DATA=/data HOST=0.0.0.0 PORT=8765
-VOLUME /data
+# No VOLUME line: Railway rejects it. docker-compose mounts ./data, and on Railway you attach a volume at /data.
 EXPOSE 8765
 CMD ["node", "src/server.js"]
