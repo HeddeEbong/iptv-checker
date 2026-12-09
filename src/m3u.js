@@ -9,12 +9,16 @@ function parseAttrs(str) {
   return attrs;
 }
 
-/** Parse M3U text into [{ name, url, attrs, options }]. */
-export function parseM3u(text) {
+/**
+ * Parse M3U text into [{ name, url, attrs, options }].
+ * base: the playlist's own URL, used for relative stream links the way VLC resolves them.
+ */
+export function parseM3u(text, base) {
   const channels = [];
   let info = null;
   let options = [];
-  for (const raw of text.split(/\r?\n/)) {
+  let extgrp = '';
+  for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith('#EXTINF')) {
@@ -29,15 +33,23 @@ export function parseM3u(text) {
         };
       }
       options = [];
+    } else if (line.startsWith('#EXTGRP:')) {
+      extgrp = line.slice(8).trim();
     } else if (line.startsWith('#EXTVLCOPT') || line.startsWith('#KODIPROP')) {
       options.push(line);
     } else if (line.startsWith('#')) {
       continue;
     } else {
       const { name, attrs } = info ?? { name: line.split('/').pop(), attrs: {} };
-      channels.push({ name: name || attrs['tvg-name'] || 'Unknown', url: line, attrs, options });
+      if (extgrp && !attrs['group-title']) attrs['group-title'] = extgrp;
+      let url = line;
+      if (base && !/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+        try { url = new URL(url, base).href; } catch { /* keep as written */ }
+      }
+      channels.push({ name: name || attrs['tvg-name'] || 'Unknown', url, attrs, options });
       info = null;
       options = [];
+      extgrp = '';
     }
   }
   return channels;

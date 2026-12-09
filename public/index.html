@@ -53,7 +53,13 @@
 const BASE = location.origin;
 main_url.textContent = BASE + "/playlist.m3u";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const post = (u, body, method="POST") => fetch(u, {method, headers:{"Content-Type":"application/json"}, body: body && JSON.stringify(body)});
+// Only send a JSON header when there is a body: the server rejects an empty JSON body.
+const post = async (u, body, method="POST") => {
+  const opts = body == null ? {method} : {method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(u, opts);
+  if (!r.ok) alert((await r.json().catch(() => ({}))).detail || (await r.text().catch(() => "")) || `Failed (HTTP ${r.status})`);
+  return r;
+};
 async function load(){
   const s = await (await fetch("/api/status")).json();
   live.textContent = s.live ?? 0; dead.textContent = s.dead ?? 0; pending.textContent = s.pending ?? 0;

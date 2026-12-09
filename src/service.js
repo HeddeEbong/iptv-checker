@@ -28,9 +28,20 @@ function passesFilters(name, category, cfg) {
 async function fetchText(url, userAgent) {
   if (url.startsWith('file://')) return readFile(fileURLToPath(url), 'utf8');
   if (!/^https?:\/\//i.test(url)) return readFile(url.replace(/^~(?=$|[\\/])/, os.homedir()), 'utf8');
-  const res = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+  // Try up to 3 times: a slow or busy connection often times out once and works the next time.
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(120_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    } catch (err) {
+      lastErr = err;
+      if (/^HTTP 4/.test(err?.message)) break;
+      await new Promise((r) => setTimeout(r, 3000 * attempt));
+    }
+  }
+  throw lastErr;
 }
 
 export class Service {
@@ -55,7 +66,8 @@ export class Service {
       const failed = [];
       for (const src of this.db.sources(true)) {
         try {
-          const chans = parseM3u(await fetchText(src.url, this.cfg.checks.user_agent));
+          const base = /^(https?|file):/i.test(src.url) ? src.url : undefined;
+          const chans = parseM3u(await fetchText(src.url, this.cfg.checks.user_agent), base);
           if (!chans.length) throw new Error('no streams found (is this an M3U playlist?)');
           const rows = [];
           for (const ch of chans) {

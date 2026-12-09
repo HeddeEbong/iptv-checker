@@ -4,7 +4,7 @@ A small app that runs on your computer next to VLC. It:
 
 1. Downloads the M3U playlists you pick (web links or files on your computer).
 2. Merges them and removes duplicate stream links.
-3. Checks every stream and drops the dead ones. It runs a quick HTTP check, and can also run an optional ffprobe "does it really play" check. A stream that was working gets one more chance before it's removed, so a short outage doesn't wipe it.
+3. Checks every stream the way VLC opens it (same user agent, plus any `#EXTVLCOPT:http-user-agent` / `http-referrer` lines from the playlist) and drops the dead ones. It runs a quick HTTP check, and can also run an optional ffprobe "does it really play" check. A stream that was working gets one more chance before it's removed, so a short outage doesn't wipe it.
 4. Sorts channels into categories using the playlist's `group-title` tag. If a channel has no useful tag, it uses keywords in the channel name.
 5. Serves one clean playlist at `http://127.0.0.1:8765/playlist.m3u`, plus one per category.
 
@@ -109,6 +109,8 @@ Environment variables:
 | `IPTV_DB` | Full path of the database file. Overrides `IPTV_DATA`. |
 | `IPTV_CONFIG` | Path of `config.json`. |
 | `ADMIN_PASSWORD` | If set, the web page and `/api` ask for this password. Playlist and relay URLs stay open so VLC can read them. |
+| `IPTV_CONNECT_ATTEMPT_MS` | How long each connection attempt may take, in ms (default 2500). Raise it if every playlist fails with `ETIMEDOUT`. |
+| `IPTV_DNS_ORDER` | `ipv4first` (default) or `verbatim`. |
 | `TRUST_PROXY` | Set to `1` behind your own HTTPS proxy so playlist links use `https`. On by default on Railway. |
 
 ## Other URLs

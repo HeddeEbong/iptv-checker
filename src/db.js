@@ -119,8 +119,8 @@ export class DB {
   }
 
   urlsToCheck(onlyUnchecked = false) {
-    return this.db.prepare(`SELECT url FROM channels ${onlyUnchecked ? 'WHERE ok IS NULL' : ''}`)
-      .all().map((r) => r.url);
+    return this.db.prepare(`SELECT url, options FROM channels ${onlyUnchecked ? 'WHERE ok IS NULL' : ''}`)
+      .all().map((r) => ({ url: r.url, options: JSON.parse(r.options || '[]') }));
   }
 
   /** results: [{url, ok, reason, certIssue, httpUrl}] */

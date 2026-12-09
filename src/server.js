@@ -1,5 +1,7 @@
 // Web server: the playlist URLs for VLC, the playlists web page, and the schedule.
 import { timingSafeEqual } from 'node:crypto';
+import dns from 'node:dns';
+import net from 'node:net';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +11,11 @@ import Fastify from 'fastify';
 import { DB } from './db.js';
 import { registerRelay } from './relay.js';
 import { CERT_MODES, Service } from './service.js';
+
+// Slow or high-latency connections: Node gives each IPv6/IPv4 connection attempt only 250 ms
+// by default, then reports ETIMEDOUT for every download. Prefer IPv4 and allow more time.
+dns.setDefaultResultOrder(process.env.IPTV_DNS_ORDER || 'ipv4first');
+net.setDefaultAutoSelectFamilyAttemptTimeout(Number(process.env.IPTV_CONNECT_ATTEMPT_MS || 2500));
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = process.env.IPTV_CONFIG ?? path.join(ROOT, 'config.json');
@@ -28,7 +35,16 @@ const db = new DB(DB_PATH);
 
 // Playlists in config.json are added the first time they are seen.
 // After that, turn them on/off, add or remove them on the web page.
-for (const s of cfg.sources ?? []) db.addSource(s.name || s.url, s.url, s.enabled ?? true);
+// Each config.json playlist is added only once, so one you remove stays removed after a restart.
+{
+  const seeded = new Set(db.getSetting('seeded_sources', null) ?? db.sources().map((s) => s.url));
+  for (const s of cfg.sources ?? []) {
+    if (seeded.has(s.url)) continue;
+    db.addSource(s.name || s.url, s.url, s.enabled ?? true);
+    seeded.add(s.url);
+  }
+  db.setSetting('seeded_sources', [...seeded]);
+}
 
 function safeEqual(a, b) {
   const x = Buffer.from(a);
