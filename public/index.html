@@ -12,6 +12,7 @@
  input[type=text]{padding:.5rem;border:1px solid #c9ced6;border-radius:6px;font:inherit}
  button{padding:.45rem .9rem;border:1px solid #c9ced6;border-radius:6px;background:#fff;cursor:pointer;font:inherit}
  button.primary{background:#2457d6;color:#fff;border-color:#2457d6} .bad{color:#b42318} .ok{color:#067647}
+ label{display:inline-block;margin:.25rem 0}
  form{display:flex;gap:.5rem;flex-wrap:wrap} form input{flex:1;min-width:12rem}
 </style></head><body><main>
 <h1>IPTV playlist checker</h1>
@@ -22,6 +23,15 @@
  <div><b id="pending">–</b><span class="muted">waiting for check</span></div>
  <div><b id="phase" style="font-size:1rem">–</b><span class="muted" id="last">status</span></div>
 </div></div>
+
+<h2>Certificate problems</h2>
+<div class="card">
+ <p style="margin-top:0"><b id="cert_n">0</b> working streams have an HTTPS certificate that isn't trusted, so VLC would show a security warning for them.
+ <span class="muted" id="cert_http"></span></p>
+ <label><input type="radio" name="certmode" value="fix"> <b>Fix them</b> (recommended): use their plain http address if it works, otherwise play them through this app so VLC doesn't see the bad certificate.</label><br>
+ <label><input type="radio" name="certmode" value="keep"> <b>Leave them</b>: VLC will warn you, and you can accept or reject each one there.</label><br>
+ <label><input type="radio" name="certmode" value="drop"> <b>Remove them</b>: keep only streams with a working plain http address.</label>
+</div>
 
 <h2>Playlists</h2>
 <div class="card">
@@ -48,6 +58,9 @@ async function load(){
   const s = await (await fetch("/api/status")).json();
   live.textContent = s.live ?? 0; dead.textContent = s.dead ?? 0; pending.textContent = s.pending ?? 0;
   phase.textContent = s.phase; last.textContent = "last check " + (s.last_check ? new Date(s.last_check).toLocaleString() : "not yet");
+  cert_n.textContent = s.cert_issues ?? 0;
+  cert_http.textContent = s.cert_issues ? `(${s.cert_http_fallback} of them also work over plain http.)` : "";
+  for (const r of document.getElementsByName("certmode")) r.checked = r.value === s.bad_cert_mode;
   sources.innerHTML = s.sources.map(x => `<tr>
     <td><input type="checkbox" ${x.enabled ? "checked" : ""} onchange="post('/api/sources/${x.id}', {enabled:this.checked}, 'PATCH').then(load)"></td>
     <td>${esc(x.name)}<br><span class="muted">${esc(x.url)}</span></td>
@@ -64,5 +77,8 @@ add.onsubmit = async e => {
   if (!r.ok) alert((await r.json()).detail); else { url.value = ""; document.getElementById("name").value = ""; }
   load();
 };
+for (const r of document.getElementsByName("certmode")) {
+  r.onchange = () => post("/api/settings", {bad_cert_mode: r.value}, "PUT").then(load);
+}
 load(); setInterval(load, 5000);
 </script></body></html>

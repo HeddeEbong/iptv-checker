@@ -2,14 +2,23 @@
 import { execFile } from 'node:child_process';
 import { Agent, fetch } from 'undici';
 
-// Many public streams use expired or self-signed certificates. We only read a few
-// bytes to see if the stream answers, so certificate errors are not treated as dead.
-const agent = new Agent({ connect: { rejectUnauthorized: false }, keepAliveTimeout: 1 });
+// Streams are checked with normal certificate checks first. If a stream only fails
+// because of its certificate (expired, self-signed, unknown authority, missing
+// intermediate), it is checked again without them and flagged as a "certificate issue".
+const secureAgent = new Agent({ keepAliveTimeout: 1 });
+export const insecureAgent = new Agent({ connect: { rejectUnauthorized: false }, keepAliveTimeout: 1 });
+
+const CERT_ERROR = /CERT|SELF_SIGNED|UNABLE_TO_(VERIFY|GET)|ALTNAME|ERR_TLS|ERR_SSL/i;
+export function isCertError(err) {
+  const code = String(err?.cause?.code ?? err?.code ?? '');
+  const msg = String(err?.cause?.message ?? err?.message ?? '');
+  return CERT_ERROR.test(code) || /certificate/i.test(msg);
+}
 
 /** GET the first `nbytes` of a URL. Returns { status, type, data, finalUrl }. */
-async function peek(url, nbytes, cfg) {
+async function peek(url, nbytes, cfg, insecure = false) {
   const res = await fetch(url, {
-    dispatcher: agent,
+    dispatcher: insecure ? insecureAgent : secureAgent,
     redirect: 'follow',
     signal: AbortSignal.timeout(cfg.checks.timeout_seconds * 1000),
     headers: { 'User-Agent': cfg.checks.user_agent, Range: `bytes=0-${nbytes - 1}` },
@@ -39,10 +48,9 @@ function errorReason(err) {
   return err?.cause?.code ?? err?.code ?? err?.name ?? 'error';
 }
 
-export async function checkHttp(url, cfg) {
-  if (!/^https?:\/\//i.test(url)) return { ok: true, reason: 'not http (not checked)' };
+async function probe(url, cfg, insecure) {
   try {
-    const { status, type, data, finalUrl } = await peek(url, 8192, cfg);
+    const { status, type, data, finalUrl } = await peek(url, 8192, cfg, insecure);
     if (status >= 400) return { ok: false, reason: `HTTP ${status}` };
     if (!data.length) return { ok: false, reason: 'empty response' };
     const text = data.toString('utf8');
@@ -52,7 +60,7 @@ export async function checkHttp(url, cfg) {
       // Follow one level down: the first variant or segment must also respond.
       const child = text.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
       if (child) {
-        const sub = await peek(new URL(child, finalUrl).href, 1024, cfg);
+        const sub = await peek(new URL(child, finalUrl).href, 1024, cfg, insecure);
         if (sub.status >= 400 || !sub.data.length) return { ok: false, reason: `HLS segment HTTP ${sub.status}` };
       }
     } else if (type.includes('text/html')) {
@@ -60,8 +68,30 @@ export async function checkHttp(url, cfg) {
     }
     return { ok: true, reason: 'ok' };
   } catch (err) {
-    return { ok: false, reason: errorReason(err) };
+    return { ok: false, reason: errorReason(err), certError: isCertError(err) };
   }
+}
+
+/**
+ * Returns { ok, reason, certIssue, httpUrl }.
+ * certIssue: the stream works, but only when its certificate is ignored (VLC will warn about it).
+ * httpUrl: a plain http:// address for the same stream that works, if there is one.
+ */
+export async function checkHttp(url, cfg) {
+  if (!/^https?:\/\//i.test(url)) return { ok: true, reason: 'not http (not checked)' };
+  const first = await probe(url, cfg, false);
+  if (!first.certError) return { ok: first.ok, reason: first.reason, certIssue: false };
+
+  const relaxed = await probe(url, cfg, true);
+  if (!relaxed.ok) return { ok: false, reason: relaxed.reason, certIssue: false };
+  const httpVersion = url.replace(/^https:/i, 'http:');
+  const plain = await probe(httpVersion, cfg, false);
+  return {
+    ok: true,
+    reason: `ok, but its certificate is not trusted (${first.reason})`,
+    certIssue: true,
+    httpUrl: plain.ok ? httpVersion : null,
+  };
 }
 
 export function checkFfprobe(url, cfg) {
@@ -87,7 +117,9 @@ export async function checkMany(urls, cfg) {
       const i = next++;
       const url = urls[i];
       let r = await checkHttp(url, cfg);
-      if (r.ok && cfg.checks.use_ffprobe) r = await checkFfprobe(url, cfg);
+      if (r.ok && !r.certIssue && cfg.checks.use_ffprobe) {
+        r = { ...r, ...(await checkFfprobe(url, cfg)) };
+      }
       results[i] = { url, ...r };
     }
   }

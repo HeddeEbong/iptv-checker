@@ -5,6 +5,13 @@ import { fileURLToPath } from 'node:url';
 
 import { checkMany } from './checker.js';
 import { categorise, parseM3u, toM3uEntry } from './m3u.js';
+import { relayUrl } from './relay.js';
+
+// What to do with streams whose HTTPS certificate isn't trusted (VLC shows a warning for them):
+//   fix  - use the plain http address if it works, otherwise relay them through this app
+//   keep - leave them as they are
+//   drop - use the plain http address if it works, otherwise leave them out
+export const CERT_MODES = ['fix', 'keep', 'drop'];
 
 const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
@@ -90,8 +97,23 @@ export class Service {
     this.state.phase = 'idle';
   }
 
-  buildM3u(category) {
-    const body = this.db.liveChannels(category).map(toM3uEntry).join('\n');
-    return `#EXTM3U\n${body}\n`;
+  certMode() {
+    return this.db.getSetting('bad_cert_mode', this.cfg.checks.bad_certificates ?? 'fix');
+  }
+
+  /** base: this server's address as VLC reaches it, e.g. http://127.0.0.1:8765 */
+  buildM3u(category, base) {
+    const mode = this.certMode();
+    const entries = [];
+    for (const ch of this.db.liveChannels(category)) {
+      let url = ch.url;
+      if (ch.cert_issue && mode !== 'keep') {
+        if (ch.http_url) url = ch.http_url;
+        else if (mode === 'fix') url = relayUrl(base, ch.url);
+        else continue;
+      }
+      entries.push(toM3uEntry({ ...ch, url }));
+    }
+    return `#EXTM3U\n${entries.join('\n')}\n`;
   }
 }

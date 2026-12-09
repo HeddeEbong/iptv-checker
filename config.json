@@ -31,7 +31,8 @@
     "use_ffprobe": false,
     "ffprobe_timeout_seconds": 15,
     "remove_after_failures": 2,
-    "user_agent": "VLC/3.0.20 LibVLC/3.0.20"
+    "user_agent": "VLC/3.0.20 LibVLC/3.0.20",
+    "bad_certificates": "fix"
   },
   "filters": {
     "only_groups": [],

@@ -50,6 +50,21 @@ The `sources` list in `config.json` is only the starting set, and it's added the
 
 Only add playlists of free-to-air or licensed streams you're allowed to watch. The default playlist is [iptv-org](https://github.com/iptv-org/iptv), a community list of publicly available channels. It also has playlists split by country, language and category under `https://iptv-org.github.io/iptv/`.
 
+## Streams with certificate problems
+
+Some HTTPS streams have a certificate VLC doesn't trust (expired, self-signed, or missing part of its chain). VLC then shows a "security certificate ... is unknown" warning. The app finds these during its checks and, by default, fixes them:
+
+1. If the same stream works over plain `http://`, the playlist uses that address.
+2. Otherwise the stream plays through this app (`http://127.0.0.1:8765/relay/...`). The app fetches it without the certificate check, so VLC never sees the bad certificate. HLS segments and keys go through the app too.
+
+You can change this in the **Certificate problems** section of the web page:
+
+- **Fix them** (default): as above.
+- **Leave them**: VLC shows its warning and you decide there.
+- **Remove them**: keep only the ones with a working plain http address.
+
+The relay only contacts hosts of streams that were flagged with a certificate problem, so it can't be used to reach other sites. Relayed streams pass through your computer, so this uses a little more of its bandwidth and CPU.
+
 ## Settings (`config.json`)
 
 | Setting | What it does |
@@ -59,6 +74,7 @@ Only add playlists of free-to-air or licensed streams you're allowed to watch. T
 | `checks.timeout_seconds` | How long to wait for a stream to answer. |
 | `checks.parallel_checks` | How many streams are checked at once. |
 | `checks.use_ffprobe` | `true` adds a real playback check with ffprobe. It's slower but more accurate, and it needs FFmpeg installed. The Docker image already has it. |
+| `checks.bad_certificates` | Starting choice for streams with certificate problems: `fix`, `keep` or `drop` (default `fix`). The web page setting overrides it. |
 | `checks.remove_after_failures` | How many failed checks in a row before a working stream is removed (default 2). |
 | `filters.only_groups` / `exclude_groups` | Keep or drop whole categories, such as `["Religious"]`. |
 | `filters.exclude_name_keywords` | Drop channels whose name contains any of these words. |
@@ -72,6 +88,7 @@ Environment variables: `PORT` (default 8765), `HOST` (default 127.0.0.1), `IPTV_
 
 - `GET /api/status` returns counts, categories, playlists and recently removed streams as JSON.
 - `POST /api/refresh` downloads all playlists again right away.
+- `PUT /api/settings` with `{"bad_cert_mode": "fix" | "keep" | "drop"}` changes the certificate setting.
 
 ## Tests
 
@@ -82,5 +99,4 @@ npm test
 ## Notes
 
 - The server only listens on 127.0.0.1, so other devices on your network can't reach it. To use it from another device, such as VLC on a TV, start it with `HOST=0.0.0.0`. Anyone on your network will then be able to change your playlist list.
-- The stream check doesn't verify TLS certificates, because many public streams use expired ones. It only reads a few bytes to see whether the stream answers.
 - iptv-org's full list has about 10,000 streams, so the first full check takes a few minutes. The playlist fills in as the checks finish.

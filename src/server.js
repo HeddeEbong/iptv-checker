@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 
 import { DB } from './db.js';
-import { Service } from './service.js';
+import { registerRelay } from './relay.js';
+import { CERT_MODES, Service } from './service.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = process.env.IPTV_CONFIG ?? path.join(ROOT, 'config.json');
@@ -35,18 +36,21 @@ const PAGE = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const M3U = 'audio/x-mpegurl; charset=utf-8';
 
 // ---------------- playlists for VLC ----------------
-const sendM3u = (reply, category) =>
-  reply.type(M3U).header('Cache-Control', 'no-store').send(service.buildM3u(category));
+const baseUrl = (req) => `${req.protocol}://${req.headers.host}`;
+const sendM3u = (req, reply, category) =>
+  reply.type(M3U).header('Cache-Control', 'no-store').send(service.buildM3u(category, baseUrl(req)));
 
-app.get('/playlist.m3u', (_req, reply) => sendM3u(reply));
-app.get('/playlist.m3u8', (_req, reply) => sendM3u(reply));
-app.get('/category/:file', (req, reply) => sendM3u(reply, req.params.file.replace(/\.m3u8?$/i, '')));
+app.get('/playlist.m3u', (req, reply) => sendM3u(req, reply));
+app.get('/playlist.m3u8', (req, reply) => sendM3u(req, reply));
+app.get('/category/:file', (req, reply) => sendM3u(req, reply, req.params.file.replace(/\.m3u8?$/i, '')));
+registerRelay(app, db, cfg);
 
 // ---------------- JSON API (used by the web page) ----------------
 app.get('/api/status', () => ({
   ...service.state,
   ...db.counts(),
-  categories: db.categories(),
+  categories: db.categories(service.certMode() === 'drop'),
+  bad_cert_mode: service.certMode(),
   sources: db.sources(),
   recently_removed: db.recentlyRemoved(25),
 }));
@@ -83,6 +87,13 @@ app.delete('/api/sources/:id', (req) => {
   db.deleteSource(Number(req.params.id));
   service.refreshSources();
   return { ok: true };
+});
+
+app.put('/api/settings', {
+  schema: { body: { type: 'object', properties: { bad_cert_mode: { enum: CERT_MODES } } } },
+}, (req) => {
+  if (req.body.bad_cert_mode) db.setSetting('bad_cert_mode', req.body.bad_cert_mode);
+  return { ok: true, bad_cert_mode: service.certMode() };
 });
 
 app.post('/api/refresh', () => {
