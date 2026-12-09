@@ -1,0 +1,106 @@
+{
+  "sources": [
+    {
+      "name": "iptv-org (all public channels)",
+      "url": "https://iptv-org.github.io/iptv/index.m3u",
+      "enabled": true
+    },
+    {
+      "name": "iptv-org news",
+      "url": "https://iptv-org.github.io/iptv/categories/news.m3u",
+      "enabled": false
+    },
+    {
+      "name": "iptv-org UK",
+      "url": "https://iptv-org.github.io/iptv/countries/uk.m3u",
+      "enabled": false
+    },
+    {
+      "name": "Local file example",
+      "url": "file:///path/to/my_playlist.m3u",
+      "enabled": false
+    }
+  ],
+  "schedule": {
+    "refresh_sources_minutes": 360,
+    "recheck_streams_minutes": 30
+  },
+  "checks": {
+    "timeout_seconds": 8,
+    "parallel_checks": 32,
+    "use_ffprobe": false,
+    "ffprobe_timeout_seconds": 15,
+    "remove_after_failures": 2,
+    "user_agent": "VLC/3.0.20 LibVLC/3.0.20"
+  },
+  "filters": {
+    "only_groups": [],
+    "exclude_groups": [],
+    "exclude_name_keywords": []
+  },
+  "category_keywords": {
+    "News": [
+      "news",
+      "cnn",
+      "bbc world",
+      "al jazeera",
+      "france 24",
+      "dw ",
+      "euronews",
+      "sky news"
+    ],
+    "Sports": [
+      "sport",
+      "espn",
+      "football",
+      "soccer",
+      "nba",
+      "golf",
+      "racing",
+      "fight"
+    ],
+    "Movies": [
+      "movie",
+      "cinema",
+      "film",
+      "flix"
+    ],
+    "Kids": [
+      "kids",
+      "cartoon",
+      "junior",
+      "nick",
+      "baby",
+      "disney"
+    ],
+    "Music": [
+      "music",
+      "mtv",
+      "hits",
+      "radio",
+      "fm"
+    ],
+    "Documentary": [
+      "documentary",
+      "discovery",
+      "history",
+      "nature",
+      "science",
+      "geo"
+    ],
+    "Religious": [
+      "church",
+      "gospel",
+      "islam",
+      "quran",
+      "christian",
+      "god"
+    ],
+    "Entertainment": [
+      "entertainment",
+      "comedy",
+      "series",
+      "drama"
+    ]
+  }
+}

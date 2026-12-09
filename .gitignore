@@ -1,0 +1,4 @@
+node_modules/
+data/
+python-version/data/
+__pycache__/

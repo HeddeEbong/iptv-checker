@@ -1,0 +1,17 @@
+{
+  "name": "iptv-checker",
+  "version": "1.0.0",
+  "description": "Collects M3U playlists, removes dead streams, sorts channels into categories and serves one playlist for VLC.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "better-sqlite3": "^12.0.0",
+    "fastify": "^5.0.0",
+    "undici": "^7.0.0"
+  }
+}
