@@ -14,9 +14,23 @@
  button.primary{background:#2457d6;color:#fff;border-color:#2457d6} .bad{color:#b42318} .ok{color:#067647}
  label{display:inline-block;margin:.25rem 0}
  form{display:flex;gap:.5rem;flex-wrap:wrap} form input{flex:1;min-width:12rem}
+ .link{position:relative;display:inline-block;max-width:100%;cursor:pointer;background:#eef1f5;border:1px solid transparent;border-radius:6px;
+  padding:.3rem 2rem .3rem .5rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;word-break:break-all;transition:background .15s,border-color .15s}
+ .link:hover{background:#e3eafc;border-color:#c7d4f5}
+ .link code{background:none;padding:0}
+ .link.muted-link{background:none;color:#6b7385;padding-left:0}
+ .link.muted-link:hover{background:#f3f6fe;padding-left:.5rem}
+ .link .copy{position:absolute;top:.2rem;right:.2rem;width:1.5rem;height:1.5rem;padding:0;display:grid;place-items:center;border:1px solid #c7d4f5;
+  border-radius:5px;background:#fff;color:#2457d6;opacity:.55;transition:opacity .15s}
+ .link:hover .copy,.link .copy:focus-visible,.link.done .copy{opacity:1}
+ .link .copy svg{width:.85rem;height:.85rem}
+ .link.done{background:#ecfdf3;border-color:#a6e3bf}
+ .link.done .copy{color:#067647;border-color:#a6e3bf}
+ .link.done::after{content:"Copied";position:absolute;top:-1.6rem;right:0;background:#1d2330;color:#fff;font:600 .72rem system-ui,sans-serif;padding:.2rem .45rem;border-radius:4px}
+ .link.fail::after{content:"Copy failed";position:absolute;top:-1.6rem;right:0;background:#b42318;color:#fff;font:600 .72rem system-ui,sans-serif;padding:.2rem .45rem;border-radius:4px}
 </style></head><body><main>
 <h1>IPTV playlist checker</h1>
-<div class="card">Open this in VLC (Media &gt; Open Network Stream):<br><code id="main_url"></code>
+<div class="card">Open this in VLC (Media &gt; Open Network Stream):<br><span class="link" id="main_link" title="Click to copy"><code id="main_url"></code></span>
 <div class="stats" style="margin-top:1rem">
  <div><b id="live">–</b><span class="muted">live streams</span></div>
  <div><b id="dead">–</b><span class="muted">removed (dead)</span></div>
@@ -52,6 +66,30 @@
 <script>
 const BASE = location.origin;
 main_url.textContent = BASE + "/playlist.m3u";
+const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const copyBtn = () => `<button class="copy" type="button" aria-label="Copy link">${COPY_ICON}</button>`;
+// The whole link is clickable to copy, with a small copy button in its corner.
+const linkCell = (url, cls = "") => `<span class="link ${cls}" data-copy="${esc(url)}" title="Click to copy"><code>${esc(url)}</code>${copyBtn()}</span>`;
+main_link.dataset.copy = main_url.textContent; main_link.insertAdjacentHTML("beforeend", copyBtn());
+// navigator.clipboard only works on https or localhost; fall back to execCommand when the page is opened over a LAN address.
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;opacity:0";
+  document.body.appendChild(t); t.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  t.remove(); return ok;
+}
+document.addEventListener("click", async e => {
+  const l = e.target.closest(".link[data-copy]"); if (!l) return;
+  if (getSelection().toString() && !e.target.closest(".copy")) return; // let people still select part of a link by dragging
+  const ok = await copyText(l.dataset.copy), b = l.querySelector(".copy");
+  l.classList.remove("done", "fail"); l.classList.add(ok ? "done" : "fail");
+  if (ok) b.innerHTML = CHECK_ICON;
+  clearTimeout(l._t); l._t = setTimeout(() => { l.classList.remove("done", "fail"); b.innerHTML = COPY_ICON; }, 1500);
+});
+// Only replace a table when its content changed, so hovering and the "Copied" state aren't wiped by the auto-refresh.
+const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Only send a JSON header when there is a body: the server rejects an empty JSON body.
 const post = async (u, body, method="POST") => {
@@ -67,15 +105,15 @@ async function load(){
   cert_n.textContent = s.cert_issues ?? 0;
   cert_http.textContent = s.cert_issues ? `(${s.cert_http_fallback} of them also work over plain http.)` : "";
   for (const r of document.getElementsByName("certmode")) r.checked = r.value === s.bad_cert_mode;
-  sources.innerHTML = s.sources.map(x => `<tr>
+  setHTML(sources, s.sources.map(x => `<tr>
     <td><input type="checkbox" ${x.enabled ? "checked" : ""} onchange="post('/api/sources/${x.id}', {enabled:this.checked}, 'PATCH').then(load)"></td>
-    <td>${esc(x.name)}<br><span class="muted">${esc(x.url)}</span></td>
+    <td>${esc(x.name)}<br>${linkCell(x.url, "muted-link")}</td>
     <td class="${(x.last_status||'').startsWith('failed') ? 'bad' : 'ok'}">${esc(x.last_status || "not loaded yet")}</td>
-    <td><button onclick="if(confirm('Remove this playlist?')) post('/api/sources/${x.id}', null, 'DELETE').then(load)">Remove</button></td></tr>`).join("");
-  cats.innerHTML = s.categories.map(c => `<tr><td>${esc(c.category)}</td><td>${c.n}</td>
-    <td><code>${esc(BASE)}/category/${encodeURIComponent(c.category)}.m3u</code></td></tr>`).join("") || '<tr><td colspan=3 class="muted">No live streams yet</td></tr>';
-  dead_list.innerHTML = s.recently_removed.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(d.reason)}</td>
-    <td class="muted">${d.checked_at ? new Date(d.checked_at).toLocaleString() : ""}</td></tr>`).join("");
+    <td><button onclick="if(confirm('Remove this playlist?')) post('/api/sources/${x.id}', null, 'DELETE').then(load)">Remove</button></td></tr>`).join(""));
+  setHTML(cats, s.categories.map(c => `<tr><td>${esc(c.category)}</td><td>${c.n}</td>
+    <td>${linkCell(BASE + "/category/" + encodeURIComponent(c.category) + ".m3u")}</td></tr>`).join("") || '<tr><td colspan=3 class="muted">No live streams yet</td></tr>');
+  setHTML(dead_list, s.recently_removed.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(d.reason)}</td>
+    <td class="muted">${d.checked_at ? new Date(d.checked_at).toLocaleString() : ""}</td></tr>`).join(""));
 }
 add.onsubmit = async e => {
   e.preventDefault();
