@@ -1,5 +1,7 @@
 # IPTV playlist checker for VLC
 
+📖 Read the full setup and troubleshooting guide on my blog: [How to Clean Up Your IPTV Playlist in VLC (No More Dead Links)](https://blog-post-alpha-sable.vercel.app/posts/how-to-clean-up-your-iptv-playlist-in-vlc-no-more-dead-links)
+
 A small app that runs on your computer next to VLC. It:
 
 1. Downloads the M3U playlists you pick (web links or files on your computer).
